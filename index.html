@@ -47,8 +47,8 @@
 		<script type="importmap">
 			{
 				"imports": {
-					"three": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js",
-					"three/tsl": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js"
+					"three": "https://unpkg.com/three@0.172.0/build/three.webgpu.js",
+					"three/tsl": "https://unpkg.com/three@0.172.0/src/nodes/TSL.js"
 				}
 			}
 		</script>
@@ -56,7 +56,6 @@
 		<script type="module">
 
 			import * as THREE from 'three';
-			import { Fn, If, uniform, storage, instanceIndex, hash, float, vec2, vec3, vec4, sin, cos, texture, uv, discard } from 'three/tsl';
 
 			import { AudioAnalyser } from './js/AudioAnalyser.js';
 
@@ -92,22 +91,32 @@
 			let rtPost1, rtPost2, rtPost3;
 			let blurMaterial, mixMaterial, copyMaterial;
 
-			// Uniforms for compute shader
-			const timerUniform = uniform( 0 );
-			const opacityUniform = uniform( 0 );
-			const pointColorUniform = uniform( new THREE.Vector3( 0.1, 0.25, 0.5 ) );
-
-			// Blur uniforms
-			const blurDeltaUniform = uniform( new THREE.Vector2( 0, 0 ) );
-			const blurTextureUniform = uniform( null );
-			const copyTextureUniform = uniform( null );
-			const mixTexture1Uniform = uniform( null );
-			const mixTexture2Uniform = uniform( null );
+			// These will be set in init() using TSL
+			let timerUniform, opacityUniform, pointColorUniform;
+			let blurDeltaUniform, blurTextureUniform, copyTextureUniform;
+			let mixTexture1Uniform, mixTexture2Uniform;
 
 			const size = 1024;
 			const count = size * size;
 
 			async function init() {
+
+				// Get TSL functions from THREE namespace
+				const {
+					Fn, If, uniform, storage, instanceIndex,
+					hash, float, vec2, vec3, vec4,
+					sin, cos, texture, uv
+				} = THREE;
+
+				// Create uniforms
+				timerUniform = uniform( 0 );
+				opacityUniform = uniform( 0 );
+				pointColorUniform = uniform( new THREE.Vector3( 0.1, 0.25, 0.5 ) );
+				blurDeltaUniform = uniform( new THREE.Vector2( 0, 0 ) );
+				blurTextureUniform = uniform( new THREE.Texture() );
+				copyTextureUniform = uniform( new THREE.Texture() );
+				mixTexture1Uniform = uniform( new THREE.Texture() );
+				mixTexture2Uniform = uniform( new THREE.Texture() );
 
 				renderer = new THREE.WebGPURenderer( { antialias: false } );
 				renderer.setPixelRatio( window.devicePixelRatio );
@@ -230,7 +239,6 @@
 
 				// Create particle rendering using InstancedMesh with sprite geometry
 				const spriteGeometry = new THREE.PlaneGeometry( 1, 1 );
-				spriteGeometry.translate( 0, 0, 0 );
 
 				particleMaterial = new THREE.SpriteNodeMaterial( {
 					transparent: true,
@@ -253,7 +261,7 @@
 
 					If( particleOpacity.lessThanEqual( 0 ), () => {
 
-						discard();
+						THREE.discard();
 
 					} );
 
@@ -392,7 +400,7 @@
 
 			}
 
-			async function render() {
+			function render() {
 
 				analyser.update();
 
