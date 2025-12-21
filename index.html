@@ -47,9 +47,9 @@
 		<script type="importmap">
 			{
 				"imports": {
-					"three": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js",
-					"three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js",
-					"three/tsl": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.tsl.js",
+					"three": "./js/three.webgpu.js",
+					"three/webgpu": "./js/three.webgpu.js",
+					"three/tsl": "./js/three.tsl.js",
 					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/"
 				}
 			}
@@ -62,7 +62,7 @@
 				Fn, If, uniform, storage, vertexIndex, Discard,
 				float, vec2, vec3, vec4, pass
 			} from 'three/tsl';
-			import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+			import { bloom } from './js/BloomNode.js';
 
 			import { AudioAnalyser } from './js/AudioAnalyser.js';
 			import { SimulationNode } from './js/SimulationNode.js';
