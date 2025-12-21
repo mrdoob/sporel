@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
 	<head>
-		<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 		<title>Sporel by Mr.doob</title>
@@ -49,8 +48,7 @@
 				"imports": {
 					"three": "./js/three.webgpu.js",
 					"three/webgpu": "./js/three.webgpu.js",
-					"three/tsl": "./js/three.tsl.js",
-					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/"
+					"three/tsl": "./js/three.tsl.js"
 				}
 			}
 		</script>
@@ -90,7 +88,6 @@
 			let analyser;
 
 			let scene, camera, renderer;
-			let particleMaterial;
 
 			let simulation;
 			let positionBuffer, originBuffer;
@@ -175,14 +172,9 @@
 					const v1 = new THREE.Vector3( positions.getX( i1 ), positions.getY( i1 ), positions.getZ( i1 ) );
 					const v2 = new THREE.Vector3( positions.getX( i2 ), positions.getY( i2 ), positions.getZ( i2 ) );
 
-					// Original: pick vertex A, then randomly pick B or C, interpolate along edge
-					const vertex1 = v0;
+					// Pick vertex A, then randomly pick B or C, interpolate along edge
 					const vertex2 = Math.random() > 0.5 ? v1 : v2;
-
-					const point = new THREE.Vector3();
-					point.subVectors( vertex2, vertex1 );
-					point.multiplyScalar( Math.random() );
-					point.add( vertex1 );
+					const point = new THREE.Vector3().lerpVectors( v0, vertex2, Math.random() );
 
 					originArray[ i * 4 + 0 ] = point.x;
 					originArray[ i * 4 + 1 ] = point.y;
@@ -205,21 +197,11 @@
 				// Create simulation compute node
 				simulation = SimulationNode( positionBuffer, originBuffer, count, size );
 
-				// Create particle rendering using Points with PointsNodeMaterial
-				const pointPositions = new Float32Array( count * 3 );
-				for ( let i = 0; i < count; i ++ ) {
-
-					// UV coordinates for sampling the position buffer
-					pointPositions[ i * 3 + 0 ] = ( i % size ) / size;
-					pointPositions[ i * 3 + 1 ] = Math.floor( i / size ) / size;
-					pointPositions[ i * 3 + 2 ] = 0;
-
-				}
-
+				// Create particle geometry (positions overridden by positionNode)
 				const pointGeometry = new THREE.BufferGeometry();
-				pointGeometry.setAttribute( 'position', new THREE.BufferAttribute( pointPositions, 3 ) );
+				pointGeometry.setAttribute( 'position', new THREE.BufferAttribute( new Float32Array( count * 3 ), 3 ) );
 
-				particleMaterial = new THREE.PointsNodeMaterial( {
+				const particleMaterial = new THREE.PointsNodeMaterial( {
 					transparent: true,
 					blending: THREE.AdditiveBlending,
 					depthWrite: false,
@@ -330,12 +312,14 @@
 				camera.position.z = Math.sin( timer * 0.1 ) * distance;
 				camera.lookAt( scene.position );
 
-				pointColorUniform.value.x = analyser.getFrequency()[ 30 ] / 256;
+				const frequency = analyser.getFrequency();
 
-				let opacity = Math.pow( analyser.getFrequency()[ 4 ] / 768, 2 );
+				pointColorUniform.value.x = frequency[ 30 ] / 256;
 
-				if ( analyser.getFrequency()[ 30 ] > 64 ) opacity *= 2;
-				if ( analyser.getFrequency()[ 73 ] > 16 ) opacity *= 6;
+				let opacity = Math.pow( frequency[ 4 ] / 768, 2 );
+
+				if ( frequency[ 30 ] > 64 ) opacity *= 2;
+				if ( frequency[ 73 ] > 16 ) opacity *= 6;
 
 				simulation.setOpacity( opacity );
 				simulation.setTimer( timer );
