@@ -47,8 +47,9 @@
 		<script type="importmap">
 			{
 				"imports": {
-					"three": "https://unpkg.com/three@0.172.0/build/three.webgpu.js",
-					"three/tsl": "https://unpkg.com/three@0.172.0/src/nodes/TSL.js"
+					"three": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js",
+					"three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js",
+					"three/tsl": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.tsl.js"
 				}
 			}
 		</script>
@@ -56,6 +57,11 @@
 		<script type="module">
 
 			import * as THREE from 'three';
+			import {
+				Fn, If, uniform, storage, instanceIndex, vertexIndex, Discard,
+				hash, float, vec2, vec3, vec4,
+				sin, cos, texture, uv, fract, dot
+			} from 'three/tsl';
 
 			import { AudioAnalyser } from './js/AudioAnalyser.js';
 
@@ -101,23 +107,6 @@
 
 			async function init() {
 
-				// Get TSL functions from THREE namespace
-				const {
-					Fn, If, uniform, storage, instanceIndex,
-					hash, float, vec2, vec3, vec4,
-					sin, cos, texture, uv
-				} = THREE;
-
-				// Create uniforms
-				timerUniform = uniform( 0 );
-				opacityUniform = uniform( 0 );
-				pointColorUniform = uniform( new THREE.Vector3( 0.1, 0.25, 0.5 ) );
-				blurDeltaUniform = uniform( new THREE.Vector2( 0, 0 ) );
-				blurTextureUniform = uniform( new THREE.Texture() );
-				copyTextureUniform = uniform( new THREE.Texture() );
-				mixTexture1Uniform = uniform( new THREE.Texture() );
-				mixTexture2Uniform = uniform( new THREE.Texture() );
-
 				renderer = new THREE.WebGPURenderer( { antialias: false } );
 				renderer.setPixelRatio( window.devicePixelRatio );
 				renderer.setSize( window.innerWidth, window.innerHeight );
@@ -135,6 +124,12 @@
 				document.body.appendChild( renderer.domElement );
 
 				await renderer.init();
+
+				// Create basic uniforms
+				timerUniform = uniform( 0 );
+				opacityUniform = uniform( 0 );
+				pointColorUniform = uniform( new THREE.Vector3( 0.1, 0.25, 0.5 ) );
+				blurDeltaUniform = uniform( new THREE.Vector2( 0, 0 ) );
 
 				camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 1, 5000 );
 
@@ -159,31 +154,40 @@
 				// Use the modern icosahedron geometry to sample points
 				const positions = basicGeometry.getAttribute( 'position' );
 				const indices = basicGeometry.index;
+				const faceCount = indices ? indices.count / 3 : positions.count / 3;
 
 				for ( let i = 0; i < count; i ++ ) {
 
 					// Pick a random face
-					const faceIndex = Math.floor( Math.random() * ( indices.count / 3 ) );
-					const i0 = indices.getX( faceIndex * 3 );
-					const i1 = indices.getX( faceIndex * 3 + 1 );
-					const i2 = indices.getX( faceIndex * 3 + 2 );
+					const faceIndex = Math.floor( Math.random() * faceCount );
+
+					let i0, i1, i2;
+					if ( indices ) {
+
+						i0 = indices.getX( faceIndex * 3 );
+						i1 = indices.getX( faceIndex * 3 + 1 );
+						i2 = indices.getX( faceIndex * 3 + 2 );
+
+					} else {
+
+						i0 = faceIndex * 3;
+						i1 = faceIndex * 3 + 1;
+						i2 = faceIndex * 3 + 2;
+
+					}
 
 					const v0 = new THREE.Vector3( positions.getX( i0 ), positions.getY( i0 ), positions.getZ( i0 ) );
 					const v1 = new THREE.Vector3( positions.getX( i1 ), positions.getY( i1 ), positions.getZ( i1 ) );
 					const v2 = new THREE.Vector3( positions.getX( i2 ), positions.getY( i2 ), positions.getZ( i2 ) );
 
-					// Random barycentric coordinates
-					let r1 = Math.random();
-					let r2 = Math.random();
-					if ( r1 + r2 > 1 ) {
-						r1 = 1 - r1;
-						r2 = 1 - r2;
-					}
+					// Original: pick vertex A, then randomly pick B or C, interpolate along edge
+					const vertex1 = v0;
+					const vertex2 = Math.random() > 0.5 ? v1 : v2;
 
 					const point = new THREE.Vector3();
-					point.addScaledVector( v0, 1 - r1 - r2 );
-					point.addScaledVector( v1, r1 );
-					point.addScaledVector( v2, r2 );
+					point.subVectors( vertex2, vertex1 );
+					point.multiplyScalar( Math.random() );
+					point.add( vertex1 );
 
 					originArray[ i * 4 + 0 ] = point.x;
 					originArray[ i * 4 + 1 ] = point.y;
@@ -210,9 +214,13 @@
 					const pos = positionStorage.element( instanceIndex );
 					const origin = originStorage.element( instanceIndex );
 
-					// Random number based on particle index and timer
-					const seed = vec2( float( instanceIndex ).div( count ), timerUniform );
-					const rand = hash( seed );
+					// Calculate UV like the original shader: vec2((i % size) / size, floor(i / size) / size)
+					const uvX = float( instanceIndex ).mod( size ).div( size );
+					const uvY = float( instanceIndex ).div( size ).floor().div( size );
+
+					// Original random function: fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453)
+					const seed = vec2( uvX.add( timerUniform ), uvY.add( timerUniform ) );
+					const rand = fract( sin( dot( seed, vec2( 12.9898, 78.233 ) ) ).mul( 43758.5453 ) );
 
 					// Reset particle if random > 0.99 or opacity <= 0
 					If( rand.greaterThan( 0.99 ).or( pos.w.lessThanEqual( 0 ) ), () => {
@@ -237,22 +245,33 @@
 
 				computeParticles = computeInit;
 
-				// Create particle rendering using InstancedMesh with sprite geometry
-				const spriteGeometry = new THREE.PlaneGeometry( 1, 1 );
+				// Create particle rendering using Points with PointsNodeMaterial
+				const pointPositions = new Float32Array( count * 3 );
+				for ( let i = 0; i < count; i ++ ) {
 
-				particleMaterial = new THREE.SpriteNodeMaterial( {
+					// UV coordinates for sampling the position buffer
+					pointPositions[ i * 3 + 0 ] = ( i % size ) / size;
+					pointPositions[ i * 3 + 1 ] = Math.floor( i / size ) / size;
+					pointPositions[ i * 3 + 2 ] = 0;
+
+				}
+
+				const pointGeometry = new THREE.BufferGeometry();
+				pointGeometry.setAttribute( 'position', new THREE.BufferAttribute( pointPositions, 3 ) );
+
+				particleMaterial = new THREE.PointsNodeMaterial( {
 					transparent: true,
 					blending: THREE.AdditiveBlending,
-					depthWrite: false
+					depthWrite: false,
+					sizeAttenuation: false
 				} );
 
 				// Custom vertex position from storage buffer
-				const positionStorage = storage( positionBuffer, 'vec4', count );
-				const particlePos = positionStorage.element( instanceIndex );
+				const positionStorageVertex = storage( positionBuffer, 'vec4', count );
+				const particlePos = positionStorageVertex.element( vertexIndex );
 
 				particleMaterial.positionNode = particlePos.xyz;
-				particleMaterial.scaleNode = vec2( window.devicePixelRatio * 0.5 );
-				particleMaterial.rotationNode = float( 0 );
+				particleMaterial.sizeNode = float( window.devicePixelRatio );
 
 				// Custom fragment color
 				particleMaterial.colorNode = Fn( () => {
@@ -261,7 +280,7 @@
 
 					If( particleOpacity.lessThanEqual( 0 ), () => {
 
-						THREE.discard();
+						Discard();
 
 					} );
 
@@ -270,7 +289,7 @@
 
 				} )();
 
-				const particles = new THREE.InstancedMesh( spriteGeometry, particleMaterial, count );
+				const particles = new THREE.Points( pointGeometry, particleMaterial );
 				particles.frustumCulled = false;
 				scene.add( particles );
 
@@ -290,17 +309,25 @@
 				rtPost3.texture.minFilter = THREE.LinearFilter;
 				rtPost3.texture.magFilter = THREE.LinearFilter;
 
+				// Create texture nodes directly
+				const blurTextureNode = texture( rtPost2.texture );
+				const copyTextureNode = texture( rtPost1.texture );
+				const mixTexture1Node = texture( rtPost1.texture );
+				const mixTexture2Node = texture( rtPost2.texture );
+
+				// Store references for updating in render loop
+				blurTextureUniform = blurTextureNode;
+				copyTextureUniform = copyTextureNode;
+				mixTexture1Uniform = mixTexture1Node;
+				mixTexture2Uniform = mixTexture2Node;
+
 				// Post-processing scene
 				postScene = new THREE.Scene();
 				postCamera = new THREE.OrthographicCamera( - 0.5, 0.5, 0.5, - 0.5, 0, 1 );
 
 				// Copy shader material
 				copyMaterial = new THREE.MeshBasicNodeMaterial();
-				copyMaterial.colorNode = Fn( () => {
-
-					return texture( copyTextureUniform, uv() );
-
-				} )();
+				copyMaterial.colorNode = copyTextureNode;
 
 				// Blur shader material
 				blurMaterial = new THREE.MeshBasicNodeMaterial();
@@ -310,15 +337,15 @@
 					const delta = blurDeltaUniform;
 
 					const color = vec4( 0, 0, 0, 0 ).toVar();
-					color.addAssign( texture( blurTextureUniform, uvCoord.sub( delta.mul( 4 ) ) ).mul( 0.051 ) );
-					color.addAssign( texture( blurTextureUniform, uvCoord.sub( delta.mul( 3 ) ) ).mul( 0.0918 ) );
-					color.addAssign( texture( blurTextureUniform, uvCoord.sub( delta.mul( 2 ) ) ).mul( 0.12245 ) );
-					color.addAssign( texture( blurTextureUniform, uvCoord.sub( delta ) ).mul( 0.1531 ) );
-					color.addAssign( texture( blurTextureUniform, uvCoord ).mul( 0.1633 ) );
-					color.addAssign( texture( blurTextureUniform, uvCoord.add( delta ) ).mul( 0.1531 ) );
-					color.addAssign( texture( blurTextureUniform, uvCoord.add( delta.mul( 2 ) ) ).mul( 0.12245 ) );
-					color.addAssign( texture( blurTextureUniform, uvCoord.add( delta.mul( 3 ) ) ).mul( 0.0918 ) );
-					color.addAssign( texture( blurTextureUniform, uvCoord.add( delta.mul( 4 ) ) ).mul( 0.051 ) );
+					color.addAssign( blurTextureNode.sample( uvCoord.sub( delta.mul( 4 ) ) ).mul( 0.051 ) );
+					color.addAssign( blurTextureNode.sample( uvCoord.sub( delta.mul( 3 ) ) ).mul( 0.0918 ) );
+					color.addAssign( blurTextureNode.sample( uvCoord.sub( delta.mul( 2 ) ) ).mul( 0.12245 ) );
+					color.addAssign( blurTextureNode.sample( uvCoord.sub( delta ) ).mul( 0.1531 ) );
+					color.addAssign( blurTextureNode.sample( uvCoord ).mul( 0.1633 ) );
+					color.addAssign( blurTextureNode.sample( uvCoord.add( delta ) ).mul( 0.1531 ) );
+					color.addAssign( blurTextureNode.sample( uvCoord.add( delta.mul( 2 ) ) ).mul( 0.12245 ) );
+					color.addAssign( blurTextureNode.sample( uvCoord.add( delta.mul( 3 ) ) ).mul( 0.0918 ) );
+					color.addAssign( blurTextureNode.sample( uvCoord.add( delta.mul( 4 ) ) ).mul( 0.051 ) );
 
 					return color;
 
@@ -329,8 +356,9 @@
 				mixMaterial.colorNode = Fn( () => {
 
 					const uvCoord = uv();
-					const color1 = texture( mixTexture1Uniform, uvCoord ).xyz;
-					const color2 = texture( mixTexture2Uniform, uvCoord ).xyz;
+					const flippedUV = vec2( uvCoord.x, float( 1 ).sub( uvCoord.y ) );
+					const color1 = mixTexture1Node.xyz;
+					const color2 = mixTexture2Node.sample( flippedUV ).xyz;
 					return vec4( color1.add( color2.mul( 1.5 ) ), 1 );
 
 				} )();
