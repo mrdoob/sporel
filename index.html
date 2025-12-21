@@ -59,13 +59,13 @@
 
 			import * as THREE from 'three';
 			import {
-				Fn, If, uniform, storage, instanceIndex, vertexIndex, Discard,
-				hash, float, vec2, vec3, vec4,
-				sin, cos, texture, uv, fract, dot, pass
+				Fn, If, uniform, storage, vertexIndex, Discard,
+				float, vec2, vec3, vec4, pass
 			} from 'three/tsl';
 			import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 
 			import { AudioAnalyser } from './js/AudioAnalyser.js';
+			import { SimulationNode } from './js/SimulationNode.js';
 
 			const audio = document.createElement( 'audio' );
 			audio.controls = true;
@@ -92,13 +92,13 @@
 			let scene, camera, renderer;
 			let particleMaterial;
 
-			let computeParticles;
+			let simulation;
 			let positionBuffer, originBuffer;
 
 			let postProcessing;
 
 			// These will be set in init() using TSL
-			let timerUniform, opacityUniform, pointColorUniform;
+			let pointColorUniform;
 
 			const size = 1024;
 			const count = size * size;
@@ -124,8 +124,6 @@
 				await renderer.init();
 
 				// Create basic uniforms
-				timerUniform = uniform( 0 );
-				opacityUniform = uniform( 0 );
 				pointColorUniform = uniform( new THREE.Vector3( 0.1, 0.25, 0.5 ) );
 
 				camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 1, 5000 );
@@ -202,45 +200,8 @@
 				positionBuffer = new THREE.StorageInstancedBufferAttribute( positionArray, 4 );
 				originBuffer = new THREE.StorageInstancedBufferAttribute( originArray, 4 );
 
-				// Create compute shader using TSL
-				const computeInit = Fn( () => {
-
-					const positionStorage = storage( positionBuffer, 'vec4', count );
-					const originStorage = storage( originBuffer, 'vec4', count );
-
-					const pos = positionStorage.element( instanceIndex );
-					const origin = originStorage.element( instanceIndex );
-
-					// Calculate UV like the original shader: vec2((i % size) / size, floor(i / size) / size)
-					const uvX = float( instanceIndex ).mod( size ).div( size );
-					const uvY = float( instanceIndex ).div( size ).floor().div( size );
-
-					// Original random function: fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453)
-					const seed = vec2( uvX.add( timerUniform ), uvY.add( timerUniform ) );
-					const rand = fract( sin( dot( seed, vec2( 12.9898, 78.233 ) ) ).mul( 43758.5453 ) );
-
-					// Reset particle if random > 0.99 or opacity <= 0
-					If( rand.greaterThan( 0.99 ).or( pos.w.lessThanEqual( 0 ) ), () => {
-
-						pos.xyz.assign( origin.xyz );
-						pos.w.assign( opacityUniform );
-
-					} ).Else( () => {
-
-						const x = pos.x.add( timerUniform.mul( 5 ) );
-						const y = pos.y;
-						const z = pos.z.add( timerUniform.mul( 4 ) );
-
-						pos.x.addAssign( sin( y.mul( 0.033 ) ).mul( cos( z.mul( 0.037 ) ) ).mul( 0.4 ) );
-						pos.y.addAssign( sin( x.mul( 0.035 ) ).mul( cos( x.mul( 0.035 ) ) ).mul( 0.4 ) );
-						pos.z.addAssign( sin( x.mul( 0.037 ) ).mul( cos( y.mul( 0.033 ) ) ).mul( 0.4 ) );
-						pos.w.subAssign( 0.00001 );
-
-					} );
-
-				} )().compute( count );
-
-				computeParticles = computeInit;
+				// Create simulation compute node
+				simulation = SimulationNode( positionBuffer, originBuffer, count, size );
 
 				// Create particle rendering using Points with PointsNodeMaterial
 				const pointPositions = new Float32Array( count * 3 );
@@ -374,11 +335,11 @@
 				if ( analyser.getFrequency()[ 30 ] > 64 ) opacity *= 2;
 				if ( analyser.getFrequency()[ 73 ] > 16 ) opacity *= 6;
 
-				opacityUniform.value = opacity;
-				timerUniform.value = timer;
+				simulation.setOpacity( opacity );
+				simulation.setTimer( timer );
 
 				// Run compute shader
-				renderer.compute( computeParticles );
+				renderer.compute( simulation.computeNode );
 
 				// Render with post-processing
 				postProcessing.render();
