@@ -47,7 +47,8 @@
 		<script type="importmap">
 			{
 				"imports": {
-					"three": "./js/three.module.min.js"
+					"three": "./js/three.webgpu.js",
+					"three/addons/": "./js/"
 				}
 			}
 		</script>
@@ -55,15 +56,8 @@
 		<script type="module">
 
 			import * as THREE from 'three';
-
-			import { GPGPU } from './js/GPGPU.js';
-			import { SimulationShader } from './js/gpgpu/SimulationShader.js';
-			import { BlurShader } from './js/gpgpu/BlurShader.js';
-			import { CopyShader } from './js/gpgpu/CopyShader.js';
-			import { MixShader } from './js/gpgpu/MixShader.js';
-			import { AudioAnalyser } from './js/AudioAnalyser.js';
-
-			import { IcosahedronGeometry as LegacyIcosahedronGeometry } from './js/legacy/IcosahedronGeometry.js';
+			import { storage, uniform, vec2, vec3, vec4, float, vertexIndex } from 'three';
+			import { createSimulation } from './js/SimulationNode.js';
 
 			const audio = document.createElement( 'audio' );
 			audio.controls = true;
@@ -90,17 +84,17 @@
 			let scene, camera, renderer;
 			let particleMaterial;
 
-			let gpgpu, simulationShader;
-			let copyShader, blurShader, mixShader;
+			// Compute related
+			let computeNode, positionAttribute, originAttribute, timerUniform, opacityUniform;
 
-			let fboParticles, rtTexturePos, rtTexturePos2;
-			let rtPost1, rtPost2, rtPost3;
+			let postProcessing;
 
 			let count = 0;
 
 			function init() {
 
-				renderer = new THREE.WebGLRenderer( { antialias: false, stencil: false } );
+				// Use WebGPURenderer
+				renderer = new THREE.WebGPURenderer( { antialias: false, stencil: false } );
 				renderer.setPixelRatio( window.devicePixelRatio );
 				renderer.setSize( window.innerWidth, window.innerHeight );
 				renderer.domElement.addEventListener( 'dblclick', function ( event ) {
@@ -123,18 +117,9 @@
 				//
 
 				const size = 1024;
+				const particleCount = size * size;
 
 				const basicGeometry = new THREE.IcosahedronGeometry( 150, 1 );
-
-				/*
-				const material = new THREE.MeshBasicMaterial( {
-					color: 0x00ff00,
-					opacity: 0.1,
-					blending: THREE.AdditiveBlending,
-					wireframe: true,
-					transparent: true
-				} );
-				*/
 
 				const material = new THREE.MeshBasicMaterial( {
 					color: 0x000000
@@ -143,152 +128,109 @@
 				const mesh = new THREE.Mesh( basicGeometry, material );
 				scene.add( mesh );
 
-				const data = new Float32Array( size * size * 4 );
+				// Simulation Setup
 
-				//
+				const simData = createSimulation( particleCount );
+				computeNode = simData.computeNode;
+				positionAttribute = simData.positionAttribute;
+				originAttribute = simData.originAttribute;
+				timerUniform = simData.timer;
+				opacityUniform = simData.opacity;
 
-				const legacyGeometry = new LegacyIcosahedronGeometry( 150, 1 );
-				const facesLength = legacyGeometry.faces.length;
-				const point = new THREE.Vector3();
+				// Generate Origin Data (Ported from legacy geometry logic)
 
-				for ( let i = 0, l = data.length; i < l; i += 4 ) {
+				// Helper to generate points on Icosahedron surface
+				const generateOrigins = () => {
+					// Use standard IcosahedronGeometry (which is a BufferGeometry)
+					const geo = new THREE.IcosahedronGeometry( 150, 1 );
+					const posAttr = geo.attributes.position;
+					// Create indexed access if it has index, else just groups of 3
+					const indices = geo.index ? geo.index.array : null;
+					const vertexCount = posAttr.count;
+					const triangleCount = indices ? indices.length / 3 : vertexCount / 3;
 
-					const face = legacyGeometry.faces[ Math.floor( Math.random() * facesLength ) ];
+					const point = new THREE.Vector3();
+					const v1 = new THREE.Vector3();
+					const v2 = new THREE.Vector3();
+					const v3 = new THREE.Vector3();
 
-					const vertex1 = legacyGeometry.vertices[ face.a ];
-					const vertex2 = legacyGeometry.vertices[ Math.random() > 0.5 ? face.b : face.c ];
+					const data = originAttribute.array; // Float32Array
 
-					point.subVectors( vertex2, vertex1 );
-					point.multiplyScalar( Math.random() );
-					point.add( vertex1 );
+					for ( let i = 0; i < particleCount; i ++ ) {
 
-					data[ i + 0 ] = point.x;
-					data[ i + 1 ] = point.y;
-					data[ i + 2 ] = point.z;
-					data[ i + 3 ] = 0;
+						// Pick a random triangle
+						const faceIdx = Math.floor( Math.random() * triangleCount );
 
-				}
-
-				//
-
-				gpgpu = new GPGPU( renderer );
-
-				simulationShader = new SimulationShader();
-
-				const originsTexture = new THREE.DataTexture( data, size, size );
-				originsTexture.type = THREE.FloatType;
-				originsTexture.minFilter = THREE.NearestFilter;
-				originsTexture.magFilter = THREE.NearestFilter;
-				originsTexture.needsUpdate = true;
-
-				simulationShader.setOriginsTexture( originsTexture );
-
-				rtTexturePos = new THREE.WebGLRenderTarget( size, size, {
-					minFilter: THREE.NearestFilter,
-					magFilter: THREE.NearestFilter,
-					format: THREE.RGBAFormat,
-					type: THREE.FloatType,
-					depthBuffer: false,
-					stencilBuffer: false
-				} );
-
-				rtTexturePos2 = rtTexturePos.clone();
-
-				const positions = new Float32Array( size * size * 3 );
-
-				for ( let i = 0, j = 0, l = positions.length / 3; i < l; i ++, j += 3 ) {
-
-					positions[ j + 0 ] = ( i % size ) / size;
-					positions[ j + 1 ] = Math.floor( i / size ) / size;
-
-				}
-
-				const pointGeometry = new THREE.BufferGeometry();
-				pointGeometry.setAttribute( 'position', new THREE.BufferAttribute( positions, 3 ) );
-
-				particleMaterial = new THREE.ShaderMaterial( {
-
-					uniforms: {
-
-						"map": { type: "t", value: rtTexturePos.texture },
-						"size": { type: "f", value: size },
-						"pointSize": { type: "f", value: window.devicePixelRatio },
-
-						"pointColor": { type: "v3", value: new THREE.Vector3( 0.1, 0.25, 0.5 ) }
-
-					},
-					vertexShader: `
-						uniform sampler2D map;
-
-						uniform float size;
-						uniform float pointSize;
-
-						varying vec3 vPosition;
-						varying float vOpacity;
-
-						void main() {
-
-							vec2 uv = position.xy + vec2( 0.5 / size, 0.5 / size );
-
-							vec4 data = texture2D( map, uv );
-
-							vPosition = data.xyz;
-							vOpacity = data.w;
-
-							gl_PointSize = pointSize; // 1.0; // data.w * 10.0 + 1.0;
-							gl_Position = projectionMatrix * modelViewMatrix * vec4( vPosition, 1.0 );
-
+						let a, b, c;
+						if ( indices ) {
+							a = indices[ faceIdx * 3 + 0 ];
+							b = indices[ faceIdx * 3 + 1 ];
+							c = indices[ faceIdx * 3 + 2 ];
+						} else {
+							a = faceIdx * 3 + 0;
+							b = faceIdx * 3 + 1;
+							c = faceIdx * 3 + 2;
 						}
-					`,
-					fragmentShader: `
-						uniform vec3 pointColor;
 
-						varying vec3 vPosition;
-						varying float vOpacity;
+						v1.fromBufferAttribute( posAttr, a );
+						v2.fromBufferAttribute( posAttr, b );
+						v3.fromBufferAttribute( posAttr, c );
 
-						void main() {
+						const target = Math.random() > 0.5 ? v2 : v3;
+						point.subVectors( target, v1 );
+						point.multiplyScalar( Math.random() );
+						point.add( v1 );
 
-							if ( vOpacity <= 0.0 ) discard;
-							gl_FragColor = vec4( pointColor + vPosition * 0.005, vOpacity );
+						data[ i * 4 + 0 ] = point.x;
+						data[ i * 4 + 1 ] = point.y;
+						data[ i * 4 + 2 ] = point.z;
+						data[ i * 4 + 3 ] = 0; // Life
 
-						}
-					`,
-					blending: THREE.AdditiveBlending,
-					depthWrite: false,
-					// depthTest: false,
-					transparent: true
+					}
+				};
 
-				} );
+				generateOrigins();
 
-				const points = new THREE.Points( pointGeometry, particleMaterial );
+				// Rendering
+
+				const particlesGeometry = new THREE.BufferGeometry();
+				particlesGeometry.setDrawRange( 0, particleCount );
+
+				// PointsNodeMaterial
+				particleMaterial = new THREE.PointsNodeMaterial();
+				particleMaterial.transparent = true;
+				particleMaterial.blending = THREE.AdditiveBlending;
+				particleMaterial.depthWrite = false;
+
+				// Define TSL Logic for Material
+
+				const index = vertexIndex;
+
+				const particleData = storage( positionAttribute, 'vec4', particleCount ).element( index );
+
+				const pos = particleData.xyz;
+				const life = particleData.w;
+
+				// Update position output
+				particleMaterial.positionNode = pos;
+
+				// Update Color/Opacity
+				const pointColor = uniform( new THREE.Vector3( 0.1, 0.25, 0.5 ) );
+				particleMaterial.colorNode = vec4( pointColor.add( pos.mul( 0.005 ) ), life );
+
+				// Point Size
+				particleMaterial.sizeNode = float( window.devicePixelRatio );
+
+				const points = new THREE.Points( particlesGeometry, particleMaterial );
 				scene.add( points );
 
-				/*
-				const mesh = new THREE.Mesh(
-					new THREE.PlaneGeometry( 1000, 1000 ),
-					new THREE.MeshBasicMaterial( { color: 0xffffff, map: rtTexturePos.texture, side: THREE.DoubleSide } )
-				);
-				scene.add( mesh );
-				*/
+				// Save for updates
+				points.userData = { pointColor };
 
-				const dprWidth = window.innerWidth * window.devicePixelRatio;
-				const dprHeight = window.innerHeight * window.devicePixelRatio;
-
-				rtPost1 = new THREE.WebGLRenderTarget( dprWidth / 1, dprHeight / 1 );
-				rtPost1.texture.minFilter = THREE.LinearFilter;
-				rtPost1.texture.generateMipmaps = false;
-
-				rtPost2 = new THREE.WebGLRenderTarget( dprWidth / 8, dprHeight / 8 );
-				rtPost2.texture.minFilter = THREE.LinearFilter;
-				rtPost2.texture.generateMipmaps = false;
-
-				rtPost3 = new THREE.WebGLRenderTarget( dprWidth / 8, dprHeight / 8 );
-				rtPost3.texture.minFilter = THREE.LinearFilter;
-				rtPost3.texture.generateMipmaps = false;
-
-				copyShader = new CopyShader();
-				blurShader = new BlurShader();
-				mixShader = new MixShader();
+				// Post Processing
+				postProcessing = new THREE.PostProcessing( renderer );
+				const scenePass = THREE.pass( scene, camera );
+				postProcessing.outputNode = scenePass;
 
 				//
 
@@ -321,7 +263,7 @@
 				document.addEventListener( 'mousemove', showControls );
 				document.addEventListener( 'touchstart', showControls );
 
-				analyser = new AudioAnalyser( audio );
+				analyser = new THREE.AudioAnalyser( audio );
 
 				audio.style.display = '';
 
@@ -334,25 +276,16 @@
 				camera.aspect = window.innerWidth / window.innerHeight;
 				camera.updateProjectionMatrix();
 
-				const dprWidth = window.innerWidth * window.devicePixelRatio;
-				const dprHeight = window.innerHeight * window.devicePixelRatio;
-
-				rtPost1.setSize( dprWidth / 1, dprHeight / 1 );
-				rtPost2.setSize( dprWidth / 8, dprHeight / 8 );
-				rtPost3.setSize( dprWidth / 8, dprHeight / 8 );
-
-				// meh, renderTargets can't resize
-
-				rtPost1 = rtPost1.clone();
-				rtPost2 = rtPost2.clone();
-				rtPost3 = rtPost3.clone();
-
 				renderer.setSize( window.innerWidth, window.innerHeight );
 
 			}
 
 			function animate() {
 
+				// Compute Loop
+				renderer.compute( computeNode );
+
+				// Render Loop
 				requestAnimationFrame( animate );
 				render();
 
@@ -371,43 +304,25 @@
 				camera.position.z = Math.sin( timer * 0.1 ) * distance;
 				camera.lookAt( scene.position );
 
-				particleMaterial.uniforms.pointColor.value.x = analyser.getFrequency()[ 30 ] / 256;
+				const freq = analyser.getFrequencyData();
 
-				let opacity = Math.pow( analyser.getFrequency()[ 4 ] / 768, 2 );
-
-				if ( analyser.getFrequency()[ 30 ] > 64 ) opacity *= 2;
-				if ( analyser.getFrequency()[ 73 ] > 16 ) opacity *= 6;
-
-				simulationShader.setOpacity( opacity );
-				simulationShader.setTimer( timer );
-
-				if ( count % 2 === 0 ) {
-
-					gpgpu.pass( simulationShader.setPositionsTexture( rtTexturePos.texture ), rtTexturePos2 );
-					particleMaterial.uniforms.map.value = rtTexturePos2.texture;
-
-				} else {
-
-					gpgpu.pass( simulationShader.setPositionsTexture( rtTexturePos2.texture ), rtTexturePos );
-					particleMaterial.uniforms.map.value = rtTexturePos.texture;
-
+				// Update uniforms
+				// pointColor
+				const pColor = scene.children.find( c => c.isPoints ).userData.pointColor;
+				if ( pColor ) {
+					pColor.value.x = freq[ 30 ] / 256;
 				}
 
-				count ++;
+				let opacity = Math.pow( freq[ 4 ] / 768, 2 );
 
-				// post processing
+				if ( freq[ 30 ] > 64 ) opacity *= 2;
+				if ( freq[ 73 ] > 16 ) opacity *= 6;
 
-				gpgpu.render( scene, camera, rtPost1 );
-				gpgpu.pass( copyShader.setTexture( rtPost1.texture ), rtPost2 );
+				opacityUniform.value = opacity;
+				timerUniform.value = timer;
 
-				for ( let i = 0; i < 16; i ++ ) {
-
-					gpgpu.pass( blurShader.setTexture( rtPost2.texture ).setDelta( 1 / rtPost2.width,  0 ), rtPost3 );
-					gpgpu.pass( blurShader.setTexture( rtPost3.texture ).setDelta( 0, 1 / rtPost2.height ), rtPost2 );
-
-				}
-
-				gpgpu.out( mixShader.setTextures( rtPost1.texture, rtPost2.texture ) );
+				// Render
+				postProcessing.render();
 
 			}
 
@@ -440,7 +355,7 @@
 
 				}
 
-				setTimeout( init, 100 ); // ?
+				setTimeout( init, 100 );
 
 			} );
 			info.appendChild( start );
