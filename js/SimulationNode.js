@@ -1,4 +1,4 @@
-import { Fn, uniform, storage, instanceIndex, float, vec2, vec4, sin, cos, dot, fract, If } from 'three';
+import { Fn, uniform, storage, instanceIndex, float, vec2, vec4, sin, cos, dot, fract, If } from 'three/tsl';
 import * as THREE from 'three';
 
 // Random function

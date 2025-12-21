@@ -48,6 +48,7 @@
 			{
 				"imports": {
 					"three": "./js/three.webgpu.js",
+					"three/tsl": "./js/three.tsl.js",
 					"three/addons/": "./js/"
 				}
 			}
@@ -56,7 +57,7 @@
 		<script type="module">
 
 			import * as THREE from 'three';
-			import { storage, uniform, vec2, vec3, vec4, float, vertexIndex } from 'three';
+			import { storage, uniform, vec2, vec3, vec4, float, vertexIndex } from 'three/tsl';
 			import { createSimulation } from './js/SimulationNode.js';
 
 			const audio = document.createElement( 'audio' );
