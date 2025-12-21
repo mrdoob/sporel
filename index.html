@@ -198,7 +198,9 @@
 
 				// Create storage buffer attributes
 				positionBuffer = new THREE.StorageInstancedBufferAttribute( positionArray, 4 );
+				positionBuffer.gpuType = THREE.HalfFloatType;
 				originBuffer = new THREE.StorageInstancedBufferAttribute( originArray, 4 );
+				originBuffer.gpuType = THREE.HalfFloatType;
 
 				// Create simulation compute node
 				simulation = SimulationNode( positionBuffer, originBuffer, count, size );
