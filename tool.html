@@ -122,7 +122,7 @@
 		}
 
 		#timeline {
-			height: 120px;
+			height: 200px;
 			background: #0f3460;
 			cursor: crosshair;
 			display: block;
@@ -207,7 +207,6 @@
 			height: 100%;
 			background: #4ecca3;
 			width: 0%;
-			transition: width 0.1s;
 		}
 
 		/* Event Editor */
@@ -517,6 +516,7 @@
 			nextEventId: 1,
 			zoom: 1.0,
 			waveformData: null,
+			spectrogramCanvas: null,  // { canvases: [], numFrames } for spectrogram tiles
 			audioBuffer: null,
 			currentFileName: null,
 			// Flash box state
@@ -524,6 +524,159 @@
 			activeEvents: new Set(),  // Event IDs that were active last frame
 			eventToBox: new Map()     // Map<eventId, boxIndex>
 		};
+
+		// Simple FFT implementation
+		function fft(real, imag) {
+			const n = real.length;
+			if (n <= 1) return;
+
+			// Bit reversal permutation
+			const bits = Math.log2(n);
+			for (let i = 0; i < n; i++) {
+				let j = 0;
+				for (let b = 0; b < bits; b++) {
+					j = (j << 1) | ((i >> b) & 1);
+				}
+				if (j > i) {
+					[real[i], real[j]] = [real[j], real[i]];
+					[imag[i], imag[j]] = [imag[j], imag[i]];
+				}
+			}
+
+			// Cooley-Tukey butterfly
+			for (let size = 2; size <= n; size *= 2) {
+				const half = size / 2;
+				const angle = -2 * Math.PI / size;
+				for (let i = 0; i < n; i += size) {
+					for (let j = 0; j < half; j++) {
+						const cos = Math.cos(angle * j);
+						const sin = Math.sin(angle * j);
+						const aIdx = i + j;
+						const bIdx = i + j + half;
+						const tReal = real[bIdx] * cos - imag[bIdx] * sin;
+						const tImag = real[bIdx] * sin + imag[bIdx] * cos;
+						real[bIdx] = real[aIdx] - tReal;
+						imag[bIdx] = imag[aIdx] - tImag;
+						real[aIdx] += tReal;
+						imag[aIdx] += tImag;
+					}
+				}
+			}
+		}
+
+		// Generate spectrogram from audio buffer (async for progress updates)
+		async function generateSpectrogram(buffer, onProgress) {
+			try {
+				const channelData = buffer.getChannelData(0);
+			const spectrogramHeight = 128;
+			const fftSize = 2048;
+			const hopSize = 128;
+			const numBins = fftSize / 2;
+
+			// Calculate number of time frames
+			const numFrames = Math.floor((channelData.length - fftSize) / hopSize) + 1;
+			const chunkSize = 500;
+
+			// Create multiple canvases to avoid browser limits
+			const maxCanvasWidth = 8000;
+			const numCanvases = Math.ceil(numFrames / maxCanvasWidth);
+			const canvases = [];
+			for (let c = 0; c < numCanvases; c++) {
+				const startFrame = c * maxCanvasWidth;
+				const endFrame = Math.min((c + 1) * maxCanvasWidth, numFrames);
+				const canvas = document.createElement('canvas');
+				canvas.width = endFrame - startFrame;
+				canvas.height = spectrogramHeight;
+				canvas._startFrame = startFrame;
+				canvas._endFrame = endFrame;
+				canvases.push(canvas);
+			}
+
+			// Hann window
+			const hannWindow = new Float32Array(fftSize);
+			for (let i = 0; i < fftSize; i++) {
+				hannWindow[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / (fftSize - 1)));
+			}
+
+			// Process each frame
+			const imageDatas = canvases.map(c => c.getContext('2d').createImageData(c.width, spectrogramHeight));
+			const real = new Float32Array(fftSize);
+			const imag = new Float32Array(fftSize);
+
+			// Process in chunks to allow UI updates
+			for (let frameStart = 0; frameStart < numFrames; frameStart += chunkSize) {
+				const frameEnd = Math.min(frameStart + chunkSize, numFrames);
+
+				for (let frame = frameStart; frame < frameEnd; frame++) {
+					const offset = frame * hopSize;
+					for (let i = 0; i < fftSize; i++) {
+						real[i] = (channelData[offset + i] || 0) * hannWindow[i];
+						imag[i] = 0;
+					}
+
+					// Compute FFT
+					fft(real, imag);
+
+					// Find which canvas this frame belongs to
+					const canvasIndex = Math.floor(frame / maxCanvasWidth);
+					const localX = frame - canvasIndex * maxCanvasWidth;
+					const imageData = imageDatas[canvasIndex];
+					const canvasWidth = canvases[canvasIndex].width;
+
+					// Convert to magnitude (map numBins to spectrogramHeight with log scale)
+					for (let y = 0; y < spectrogramHeight; y++) {
+						// Logarithmic mapping: more resolution at low frequencies
+						const ratio = (spectrogramHeight - y) / spectrogramHeight;
+						const freqBin = Math.floor(Math.pow(ratio, 2) * numBins);
+						const magnitude = Math.sqrt(real[freqBin] * real[freqBin] + imag[freqBin] * imag[freqBin]);
+						const db = 20 * Math.log10(magnitude + 1e-10);
+						const normalized = Math.max(0, Math.min(1, (db + 60) / 60));
+
+						// Color mapping (dark blue to cyan to yellow to white)
+						const idx = (y * canvasWidth + localX) * 4;
+						if (normalized < 0.25) {
+							const t = normalized / 0.25;
+							imageData.data[idx] = 0;
+							imageData.data[idx + 1] = Math.floor(t * 50);
+							imageData.data[idx + 2] = Math.floor(30 + t * 70);
+						} else if (normalized < 0.5) {
+							const t = (normalized - 0.25) / 0.25;
+							imageData.data[idx] = 0;
+							imageData.data[idx + 1] = Math.floor(50 + t * 150);
+							imageData.data[idx + 2] = Math.floor(100 + t * 55);
+						} else if (normalized < 0.75) {
+							const t = (normalized - 0.5) / 0.25;
+							imageData.data[idx] = Math.floor(t * 255);
+							imageData.data[idx + 1] = Math.floor(200 + t * 55);
+							imageData.data[idx + 2] = Math.floor(155 - t * 155);
+						} else {
+							const t = (normalized - 0.75) / 0.25;
+							imageData.data[idx] = 255;
+							imageData.data[idx + 1] = 255;
+							imageData.data[idx + 2] = Math.floor(t * 255);
+						}
+						imageData.data[idx + 3] = 255;
+					}
+				}
+
+				// Yield to browser and report progress
+				const progress = frameEnd / numFrames;
+				if (onProgress) {
+					onProgress(progress);
+				}
+				await new Promise(resolve => setTimeout(resolve, 0));
+			}
+
+			// Put imageData on each canvas
+			for (let c = 0; c < canvases.length; c++) {
+				canvases[c].getContext('2d').putImageData(imageDatas[c], 0, 0);
+			}
+			return { canvases, numFrames };
+			} catch (err) {
+				console.error('Error in generateSpectrogram:', err);
+				return null;
+			}
+		}
 
 		// LocalStorage functions
 		function getStorageKey(fileName) {
@@ -605,7 +758,7 @@
 			const rect = timelineWrapper.getBoundingClientRect();
 			viewportWidth = rect.width;
 			baseTimelineWidth = rect.width;
-			timelineHeight = 120;
+			timelineHeight = 200;
 
 			// Canvas stays at viewport size
 			timeline.width = viewportWidth * window.devicePixelRatio;
@@ -679,14 +832,50 @@
 			const visibleStartTime = scrollLeft / pixelsPerSecond;
 			const visibleEndTime = (scrollLeft + viewportWidth) / pixelsPerSecond;
 
-			// Draw waveform (only visible portion)
+			// Layout: spectrogram at bottom, waveform/events at top
+			const spectrogramHeight = 128;
+			const waveformHeight = timelineHeight - spectrogramHeight;
+
+			// Draw spectrogram (bottom section)
+			if (state.spectrogramCanvas) {
+				const { canvases, numFrames } = state.spectrogramCanvas;
+				const framesPerSecond = numFrames / state.audioDuration;
+
+				// Find which canvases are visible and draw them
+				for (const canvas of canvases) {
+					const canvasStartFrame = canvas._startFrame;
+					const canvasEndFrame = canvas._endFrame;
+					const canvasStartTime = canvasStartFrame / framesPerSecond;
+					const canvasEndTime = canvasEndFrame / framesPerSecond;
+
+					// Skip if canvas is outside visible range
+					if (canvasEndTime < visibleStartTime || canvasStartTime > visibleEndTime) continue;
+
+					// Calculate source and destination rectangles
+					const srcStartTime = Math.max(visibleStartTime, canvasStartTime);
+					const srcEndTime = Math.min(visibleEndTime, canvasEndTime);
+					const srcX = (srcStartTime - canvasStartTime) * framesPerSecond;
+					const srcWidth = (srcEndTime - srcStartTime) * framesPerSecond;
+
+					const dstX = ((srcStartTime - visibleStartTime) / (visibleEndTime - visibleStartTime)) * viewportWidth;
+					const dstWidth = ((srcEndTime - srcStartTime) / (visibleEndTime - visibleStartTime)) * viewportWidth;
+
+					ctx.drawImage(
+						canvas,
+						srcX, 0, srcWidth, canvas.height,
+						dstX, waveformHeight, dstWidth, spectrogramHeight
+					);
+				}
+			}
+
+			// Draw waveform (top section, only visible portion)
 			if (state.waveformData) {
-				ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+				ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
 				ctx.lineWidth = 1;
 				ctx.beginPath();
 
-				const centerY = timelineHeight / 2;
-				const amplitude = (timelineHeight - 20) / 2;
+				const centerY = waveformHeight / 2;
+				const amplitude = (waveformHeight - 20) / 2;
 
 				for (let i = 0; i < state.waveformData.length; i++) {
 					const point = state.waveformData[i];
@@ -727,7 +916,7 @@
 			}
 
 			// Draw events (opacity based on intensity, additive blending)
-			const eventHeight = timelineHeight - 30;
+			const eventHeight = waveformHeight - 30;
 			const eventY = 15;
 			ctx.globalCompositeOperation = 'lighter';
 			state.events.forEach(event => {
@@ -1020,7 +1209,8 @@
 			// Convert viewport x to timeline x
 			const timelineX = x + scrollLeft;
 
-			const eventHeight = timelineHeight - 30;
+			const waveformHeight = timelineHeight - 100;  // Spectrogram is 100px
+			const eventHeight = waveformHeight - 30;
 			const eventY = 15;
 
 			for (let i = state.events.length - 1; i >= 0; i--) {
@@ -1085,6 +1275,13 @@
 					await new Promise(resolve => requestAnimationFrame(resolve));
 					state.waveformData = generateWaveform(audioBuffer);
 
+					progressText.textContent = 'Generating spectrogram...';
+					progressFill.style.width = '50%';
+					await new Promise(resolve => requestAnimationFrame(resolve));
+					state.spectrogramCanvas = await generateSpectrogram(audioBuffer, (progress) => {
+						progressFill.style.width = (50 + progress * 50) + '%';
+					});
+
 					// Update UI
 					durationEl.textContent = formatTime(audioBuffer.duration);
 					playBtn.disabled = false;
@@ -1094,7 +1291,7 @@
 
 					renderTimeline();
 				} catch (err) {
-					console.warn('Could not decode audio:', err);
+					console.error('Audio processing error:', err);
 					progressOverlay.classList.add('hidden');
 				}
 			}
@@ -1329,7 +1526,8 @@
 						state.selectedEventIds.clear();
 					}
 
-					const evtHeight = timelineHeight - 30;
+					const waveformHt = timelineHeight - 100;  // Spectrogram is 100px
+					const evtHeight = waveformHt - 30;
 					const evtY = 15;
 
 					state.events.forEach(event => {
