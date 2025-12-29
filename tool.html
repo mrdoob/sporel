@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Music Sync Tool</title>
+	<style>
+		* {
+			box-sizing: border-box;
+		}
+
+		body {
+			font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+			margin: 0;
+			padding: 20px;
+			background: #1a1a2e;
+			color: #eee;
+			min-height: 100vh;
+		}
+
+		.container {
+			max-width: 1200px;
+			margin: 0 auto;
+		}
+
+		h1 {
+			margin: 0 0 20px 0;
+			font-size: 24px;
+			color: #fff;
+		}
+
+		/* Audio Controls */
+		.audio-controls {
+			display: flex;
+			align-items: center;
+			gap: 15px;
+			padding: 15px;
+			background: #16213e;
+			border-radius: 8px;
+			margin-bottom: 20px;
+			flex-wrap: wrap;
+		}
+
+		.audio-controls input[type="file"] {
+			color: #aaa;
+		}
+
+		.audio-controls button {
+			padding: 10px 20px;
+			border: none;
+			border-radius: 5px;
+			cursor: pointer;
+			font-size: 14px;
+			background: #0f3460;
+			color: #fff;
+			transition: background 0.2s;
+		}
+
+		.audio-controls button:hover {
+			background: #1a4a7a;
+		}
+
+		.audio-controls button:disabled {
+			opacity: 0.5;
+			cursor: not-allowed;
+		}
+
+		.speed-control {
+			display: flex;
+			align-items: center;
+			gap: 10px;
+		}
+
+		.speed-control input[type="range"] {
+			width: 120px;
+		}
+
+		.eq-control {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			padding: 5px 10px;
+			background: #0f3460;
+			border-radius: 5px;
+			margin-left: auto;
+		}
+
+		.eq-control span {
+			font-size: 12px;
+			color: #888;
+		}
+
+		.eq-control input[type="range"] {
+			width: 50px;
+		}
+
+		.time-display {
+			font-family: monospace;
+			font-size: 16px;
+			color: #4ecca3;
+			min-width: 120px;
+		}
+
+		/* Timeline */
+		.timeline-container {
+			background: #16213e;
+			border-radius: 8px;
+			padding: 15px;
+			margin-bottom: 20px;
+		}
+
+		.timeline-wrapper {
+			position: relative;
+			overflow-x: auto;
+			overflow-y: hidden;
+			border-radius: 4px;
+			scrollbar-width: none;
+		}
+
+		.timeline-wrapper::-webkit-scrollbar {
+			display: none;
+		}
+
+		#timeline {
+			height: 120px;
+			background: #0f3460;
+			cursor: crosshair;
+			display: block;
+			position: sticky;
+			left: 0;
+		}
+
+		#timeline-spacer {
+			height: 1px;
+			pointer-events: none;
+		}
+
+		/* Main Content */
+		.main-content {
+			display: grid;
+			grid-template-columns: 1fr 300px;
+			gap: 20px;
+			margin-bottom: 20px;
+		}
+
+		/* Flash Preview */
+		.flash-container {
+			background: #16213e;
+			border-radius: 8px;
+			padding: 20px;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+		}
+
+		.flash-row {
+			display: flex;
+			gap: 10px;
+		}
+
+		.flash-box {
+			width: 60px;
+			height: 60px;
+			background: #4ecca3;
+			border-radius: 4px;
+			opacity: 0;
+		}
+
+		/* Progress Bar */
+		.progress-overlay {
+			position: fixed;
+			top: 0;
+			left: 0;
+			right: 0;
+			bottom: 0;
+			background: rgba(0, 0, 0, 0.8);
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			z-index: 1000;
+		}
+
+		.progress-overlay.hidden {
+			display: none;
+		}
+
+		.progress-container {
+			width: 300px;
+			text-align: center;
+		}
+
+		.progress-container p {
+			margin: 0 0 10px 0;
+			color: #fff;
+		}
+
+		.progress-bar {
+			width: 100%;
+			height: 8px;
+			background: #0f3460;
+			border-radius: 4px;
+			overflow: hidden;
+		}
+
+		.progress-bar-fill {
+			height: 100%;
+			background: #4ecca3;
+			width: 0%;
+			transition: width 0.1s;
+		}
+
+		/* Event Editor */
+		.event-editor {
+			background: #16213e;
+			border-radius: 8px;
+			padding: 20px;
+		}
+
+		.event-editor h3 {
+			margin: 0 0 15px 0;
+			font-size: 16px;
+			color: #4ecca3;
+		}
+
+		.event-editor .no-selection {
+			color: #666;
+			font-style: italic;
+		}
+
+		.event-editor label {
+			display: block;
+			margin-bottom: 5px;
+			font-size: 12px;
+			color: #888;
+		}
+
+		.event-editor input[type="number"] {
+			width: 100%;
+			padding: 8px;
+			margin-bottom: 15px;
+			border: 1px solid #0f3460;
+			border-radius: 4px;
+			background: #0f3460;
+			color: #fff;
+			font-size: 14px;
+		}
+
+		.event-editor button {
+			width: 100%;
+			padding: 10px;
+			border: none;
+			border-radius: 5px;
+			cursor: pointer;
+			font-size: 14px;
+			background: #e94560;
+			color: #fff;
+			margin-bottom: 8px;
+		}
+
+		.event-editor button:last-child {
+			margin-bottom: 0;
+		}
+
+		.event-editor button:hover {
+			background: #ff6b6b;
+		}
+
+		/* Export Section */
+		.export-section {
+			background: #16213e;
+			border-radius: 8px;
+			padding: 20px;
+		}
+
+		.export-section h3 {
+			margin: 0 0 15px 0;
+			font-size: 16px;
+			color: #4ecca3;
+		}
+
+		#export-text {
+			width: 100%;
+			height: 150px;
+			padding: 10px;
+			border: 1px solid #0f3460;
+			border-radius: 4px;
+			background: #0f3460;
+			color: #4ecca3;
+			font-family: monospace;
+			font-size: 12px;
+			resize: vertical;
+		}
+
+		/* Instructions */
+		.instructions {
+			background: #16213e;
+			border-radius: 8px;
+			padding: 15px;
+			margin-top: 20px;
+			font-size: 13px;
+			color: #888;
+		}
+
+		.instructions h4 {
+			margin: 0 0 10px 0;
+			color: #4ecca3;
+		}
+
+		.instructions kbd {
+			background: #0f3460;
+			padding: 2px 6px;
+			border-radius: 3px;
+			font-family: monospace;
+		}
+	</style>
+</head>
+<body>
+	<div class="container">
+		<!-- Audio Controls -->
+		<div class="audio-controls">
+			<input type="file" id="audio-file" accept="audio/*">
+			<button id="play-btn" disabled>Play</button>
+			<div class="time-display">
+				<span id="current-time">0:00.000</span> / <span id="duration">0:00.000</span>
+			</div>
+			<div class="speed-control">
+				<span>Speed:</span>
+				<input type="range" id="speed-slider" min="0.1" max="2" step="0.05" value="1">
+				<span id="speed-value">1.00x</span>
+			</div>
+			<div class="eq-control">
+				<span>EQ:</span>
+				<input type="range" id="eq-low" min="-12" max="12" step="1" value="0">
+				<input type="range" id="eq-mid" min="-12" max="12" step="1" value="0">
+				<input type="range" id="eq-high" min="-12" max="12" step="1" value="0">
+			</div>
+		</div>
+
+		<!-- Timeline -->
+		<div class="timeline-container">
+			<div class="timeline-wrapper" id="timeline-wrapper">
+				<div id="timeline-spacer"></div>
+				<canvas id="timeline"></canvas>
+			</div>
+		</div>
+
+		<!-- Main Content -->
+		<div class="main-content">
+			<!-- Flash Preview -->
+			<div class="flash-container">
+				<div class="flash-row" id="flash-row">
+					<div class="flash-box"></div>
+					<div class="flash-box"></div>
+					<div class="flash-box"></div>
+					<div class="flash-box"></div>
+					<div class="flash-box"></div>
+					<div class="flash-box"></div>
+					<div class="flash-box"></div>
+					<div class="flash-box"></div>
+				</div>
+			</div>
+
+			<!-- Event Editor -->
+			<div class="event-editor">
+				<h3>Selected Event</h3>
+				<div id="editor-content">
+					<p class="no-selection">Click an event to select it</p>
+				</div>
+			</div>
+		</div>
+
+		<!-- Export Section -->
+		<div class="export-section">
+			<textarea id="export-text" placeholder="Events will appear here (paste to import)..."></textarea>
+		</div>
+
+		<!-- Instructions -->
+		<div class="instructions">
+			<h4>Controls</h4>
+			<p><kbd>SPACE</kbd> Play/Pause | <kbd>R-SHIFT</kbd> Add event | <kbd>DELETE</kbd> Remove selected | <kbd>←</kbd><kbd>→</kbd> Jump | <kbd>↑</kbd><kbd>↓</kbd> Speed</p>
+			<p>Click timeline to seek | Drag to select multiple | <kbd>Shift</kbd>+click add to selection | Drag right edge resize</p>
+		</div>
+	</div>
+
+	<!-- Progress Overlay -->
+	<div class="progress-overlay hidden" id="progress-overlay">
+		<div class="progress-container">
+			<p id="progress-text">Processing audio...</p>
+			<div class="progress-bar">
+				<div class="progress-bar-fill" id="progress-fill"></div>
+			</div>
+		</div>
+	</div>
+
+	<script>
+		// Web Audio API state
+		let audioContext = null;
+		let sourceNode = null;
+		let startTime = 0;      // AudioContext time when playback started
+		let startOffset = 0;    // Position in audio when playback started
+
+		// EQ filters
+		let lowFilter = null;
+		let midFilter = null;
+		let highFilter = null;
+
+		// Create EQ filters
+		function createEQFilters() {
+			// Low shelf filter (boost/cut bass)
+			lowFilter = audioContext.createBiquadFilter();
+			lowFilter.type = 'lowshelf';
+			lowFilter.frequency.value = 320;
+			lowFilter.gain.value = parseFloat(document.getElementById('eq-low').value);
+
+			// Mid peaking filter
+			midFilter = audioContext.createBiquadFilter();
+			midFilter.type = 'peaking';
+			midFilter.frequency.value = 1000;
+			midFilter.Q.value = 0.5;
+			midFilter.gain.value = parseFloat(document.getElementById('eq-mid').value);
+
+			// High shelf filter (boost/cut treble)
+			highFilter = audioContext.createBiquadFilter();
+			highFilter.type = 'highshelf';
+			highFilter.frequency.value = 3200;
+			highFilter.gain.value = parseFloat(document.getElementById('eq-high').value);
+
+			// Connect filters in chain
+			lowFilter.connect(midFilter);
+			midFilter.connect(highFilter);
+			highFilter.connect(audioContext.destination);
+		}
+
+		// Get current playback position
+		function getCurrentTime() {
+			if (state.isPlaying && audioContext) {
+				return startOffset + (audioContext.currentTime - startTime) * state.playbackRate;
+			}
+			return startOffset;
+		}
+
+		// Set current playback position (seek)
+		function setCurrentTime(time) {
+			const wasPlaying = state.isPlaying;
+			if (wasPlaying) {
+				stopPlayback();
+			}
+			startOffset = Math.max(0, Math.min(time, state.audioDuration));
+			if (wasPlaying) {
+				startPlayback();
+			}
+		}
+
+		// Start playback from current position
+		function startPlayback() {
+			if (!state.audioBuffer || !audioContext) return;
+
+			// Create new source node (they can only be used once)
+			sourceNode = audioContext.createBufferSource();
+			sourceNode.buffer = state.audioBuffer;
+			sourceNode.playbackRate.value = state.playbackRate;
+			// Connect through EQ chain
+			sourceNode.connect(lowFilter);
+
+			sourceNode.onended = () => {
+				if (state.isPlaying) {
+					// Check if we actually reached the end
+					const currentPos = getCurrentTime();
+					if (currentPos >= state.audioDuration - 0.1) {
+						state.isPlaying = false;
+						startOffset = 0;
+						playBtn.textContent = 'Play';
+						flashBoxes.forEach(box => box.style.opacity = '0');
+					}
+				}
+			};
+
+			startTime = audioContext.currentTime;
+			sourceNode.start(0, startOffset);
+			state.isPlaying = true;
+		}
+
+		// Stop playback
+		function stopPlayback() {
+			if (sourceNode) {
+				sourceNode.onended = null;
+				sourceNode.stop();
+				sourceNode.disconnect();
+				sourceNode = null;
+			}
+			if (state.isPlaying) {
+				startOffset = getCurrentTime();
+			}
+			state.isPlaying = false;
+		}
+
+		// Update playback rate
+		function setPlaybackRate(rate) {
+			state.playbackRate = rate;
+			if (sourceNode && state.isPlaying) {
+				// Save current position, restart with new rate
+				const currentPos = getCurrentTime();
+				stopPlayback();
+				startOffset = currentPos;
+				startPlayback();
+			}
+		}
+
+		// State
+		const state = {
+			events: [],
+			selectedEventIds: new Set(),  // Multi-selection support
+			isPlaying: false,
+			playbackRate: 1.0,
+			audioDuration: 0,
+			nextEventId: 1,
+			zoom: 1.0,
+			waveformData: null,
+			audioBuffer: null,
+			currentFileName: null,
+			// Flash box state
+			nextFlashIndex: 0,
+			activeEvents: new Set(),  // Event IDs that were active last frame
+			eventToBox: new Map()     // Map<eventId, boxIndex>
+		};
+
+		// LocalStorage functions
+		function getStorageKey(fileName) {
+			return 'sporel_events_' + fileName;
+		}
+
+		function saveToLocalStorage() {
+			if (!state.currentFileName) return;
+			const events = state.events.map(e => [e.time, e.intensity, e.duration]);
+			localStorage.setItem(getStorageKey(state.currentFileName), JSON.stringify(events));
+		}
+
+		function loadFromLocalStorage(fileName) {
+			const stored = localStorage.getItem(getStorageKey(fileName));
+			if (stored) {
+				try {
+					const events = JSON.parse(stored);
+					state.events = events.map((e, i) => ({
+						id: i + 1,
+						time: e[0],
+						intensity: e[1],
+						duration: e[2]
+					}));
+					state.nextEventId = state.events.length + 1;
+					state.selectedEventIds.clear();
+					updateExportText();
+					updateEditor();
+					return true;
+				} catch (err) {
+					console.warn('Could not load stored events:', err);
+				}
+			}
+			return false;
+		}
+
+		// DOM Elements
+		const audioFile = document.getElementById('audio-file');
+		const playBtn = document.getElementById('play-btn');
+		const speedSlider = document.getElementById('speed-slider');
+		const speedValue = document.getElementById('speed-value');
+		const currentTimeEl = document.getElementById('current-time');
+		const durationEl = document.getElementById('duration');
+		const timeline = document.getElementById('timeline');
+		const timelineWrapper = document.getElementById('timeline-wrapper');
+		const ctx = timeline.getContext('2d');
+		const flashBoxes = Array.from(document.querySelectorAll('.flash-box'));
+		const progressOverlay = document.getElementById('progress-overlay');
+		const progressText = document.getElementById('progress-text');
+		const progressFill = document.getElementById('progress-fill');
+		const editorContent = document.getElementById('editor-content');
+		const exportText = document.getElementById('export-text');
+
+		// Timeline state
+		let timelineWidth = 0;
+		let timelineHeight = 0;
+		let baseTimelineWidth = 0;
+		let viewportWidth = 0;
+		const timelineSpacer = document.getElementById('timeline-spacer');
+		let isDragging = false;
+		let draggedEvent = null;
+		let dragStartX = 0;
+		let dragStartY = 0;
+		let dragStartTime = 0;
+		let dragStartIntensity = 0;
+		let dragStartDuration = 0;
+		let dragMode = 'move'; // 'move', 'resize', or 'select'
+		const EDGE_THRESHOLD = 8; // pixels from right edge to trigger resize
+		// Multi-drag state
+		let dragStartTimes = new Map();  // Map<eventId, originalTime>
+		// Rectangle selection state
+		let isSelecting = false;
+		let selectionStartX = 0;
+		let selectionStartY = 0;
+		let selectionEndX = 0;
+		let selectionEndY = 0;
+
+		// Initialize timeline canvas
+		function initTimeline() {
+			const rect = timelineWrapper.getBoundingClientRect();
+			viewportWidth = rect.width;
+			baseTimelineWidth = rect.width;
+			timelineHeight = 120;
+
+			// Canvas stays at viewport size
+			timeline.width = viewportWidth * window.devicePixelRatio;
+			timeline.height = timelineHeight * window.devicePixelRatio;
+			timeline.style.width = viewportWidth + 'px';
+			timeline.style.height = timelineHeight + 'px';
+			ctx.setTransform(1, 0, 0, 1, 0, 0);
+			ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+			updateTimelineSize();
+		}
+
+		// Update timeline size based on zoom
+		function updateTimelineSize() {
+			timelineWidth = baseTimelineWidth * state.zoom;
+			// Spacer creates the scrollable area
+			timelineSpacer.style.width = timelineWidth + 'px';
+			renderTimeline();
+		}
+
+		// Generate waveform data from audio buffer
+		function generateWaveform(buffer) {
+			const channelData = buffer.getChannelData(0);
+			const samplesPerSecond = buffer.sampleRate;
+			const increment = Math.floor(samplesPerSecond / 500); // 500 samples per second for high zoom
+			const totalSamples = channelData.length;
+			const waveform = [];
+
+			for (let i = 0; i < totalSamples; i += increment) {
+				// Get min and max in this chunk for better visualization
+				let min = 0, max = 0;
+				for (let j = i; j < Math.min(i + increment, totalSamples); j++) {
+					const sample = channelData[j];
+					if (sample < min) min = sample;
+					if (sample > max) max = sample;
+				}
+				waveform.push({ min, max, time: i / samplesPerSecond });
+			}
+
+			return waveform;
+		}
+
+		// Format time as M:SS.mmm
+		function formatTime(seconds) {
+			const mins = Math.floor(seconds / 60);
+			const secs = seconds % 60;
+			return `${mins}:${secs.toFixed(3).padStart(6, '0')}`;
+		}
+
+		// Format time as M:SS
+		function formatTimeShort(seconds) {
+			const mins = Math.floor(seconds / 60);
+			const secs = Math.floor(seconds % 60);
+			return `${mins}:${secs.toString().padStart(2, '0')}`;
+		}
+
+		// Render timeline
+		function renderTimeline() {
+			ctx.clearRect(0, 0, viewportWidth, timelineHeight);
+
+			// Background
+			ctx.fillStyle = '#0f3460';
+			ctx.fillRect(0, 0, viewportWidth, timelineHeight);
+
+			if (state.audioDuration === 0) return;
+
+			const scrollLeft = timelineWrapper.scrollLeft;
+			const pixelsPerSecond = timelineWidth / state.audioDuration;
+
+			// Calculate visible time range
+			const visibleStartTime = scrollLeft / pixelsPerSecond;
+			const visibleEndTime = (scrollLeft + viewportWidth) / pixelsPerSecond;
+
+			// Draw waveform (only visible portion)
+			if (state.waveformData) {
+				ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+				ctx.lineWidth = 1;
+				ctx.beginPath();
+
+				const centerY = timelineHeight / 2;
+				const amplitude = (timelineHeight - 20) / 2;
+
+				for (let i = 0; i < state.waveformData.length; i++) {
+					const point = state.waveformData[i];
+					// Skip points outside visible range
+					if (point.time < visibleStartTime - 0.1 || point.time > visibleEndTime + 0.1) continue;
+
+					const x = point.time * pixelsPerSecond - scrollLeft;
+
+					// Draw min to max line for each sample
+					const yMin = centerY - point.min * amplitude;
+					const yMax = centerY - point.max * amplitude;
+
+					ctx.moveTo(x, yMin);
+					ctx.lineTo(x, yMax);
+				}
+				ctx.stroke();
+			}
+
+			// Draw time markers (only visible)
+			ctx.strokeStyle = '#1a4a7a';
+			ctx.lineWidth = 1;
+			const markerInterval = getMarkerInterval(state.audioDuration / state.zoom);
+			const startMarker = Math.floor(visibleStartTime / markerInterval) * markerInterval;
+			for (let t = startMarker; t <= visibleEndTime + markerInterval; t += markerInterval) {
+				const x = t * pixelsPerSecond - scrollLeft;
+				if (x < -50 || x > viewportWidth + 50) continue;
+
+				ctx.beginPath();
+				ctx.moveTo(x, 0);
+				ctx.lineTo(x, timelineHeight);
+				ctx.stroke();
+
+				// Draw time label
+				ctx.fillStyle = '#666';
+				ctx.font = '10px sans-serif';
+				const timeLabel = markerInterval < 0.1 ? t.toFixed(2) : (markerInterval < 1 ? t.toFixed(1) : formatTimeShort(t));
+				ctx.fillText(timeLabel, x + 3, timelineHeight - 2);
+			}
+
+			// Draw events (opacity based on intensity, additive blending)
+			const eventHeight = timelineHeight - 30;
+			const eventY = 15;
+			ctx.globalCompositeOperation = 'lighter';
+			state.events.forEach(event => {
+				const eventEnd = event.time + event.duration;
+				// Skip events outside visible range
+				if (eventEnd < visibleStartTime || event.time > visibleEndTime) return;
+
+				const x = event.time * pixelsPerSecond - scrollLeft;
+				const width = Math.max(event.duration * pixelsPerSecond, 4);
+
+				ctx.globalAlpha = event.intensity * 0.5 + 0.1; // Range: 0.1 to 0.6 (reduced for additive)
+				ctx.fillStyle = state.selectedEventIds.has(event.id) ? '#4ecca3' : '#e94560';
+				ctx.fillRect(x, eventY, width, eventHeight);
+			});
+			ctx.globalCompositeOperation = 'source-over';
+			ctx.globalAlpha = 1.0;
+
+			// Draw selection border for all selected events
+			state.events.forEach(event => {
+				if (state.selectedEventIds.has(event.id)) {
+					const x = event.time * pixelsPerSecond - scrollLeft;
+					const width = Math.max(event.duration * pixelsPerSecond, 4);
+
+					ctx.strokeStyle = '#fff';
+					ctx.lineWidth = 2;
+					ctx.strokeRect(x, eventY, width, eventHeight);
+				}
+			});
+
+			// Draw playhead
+			const playheadX = getCurrentTime() * pixelsPerSecond - scrollLeft;
+			ctx.strokeStyle = '#4ecca3';
+			ctx.lineWidth = 2;
+			ctx.beginPath();
+			ctx.moveTo(playheadX, 0);
+			ctx.lineTo(playheadX, timelineHeight);
+			ctx.stroke();
+
+			// Draw playhead triangle
+			ctx.fillStyle = '#4ecca3';
+			ctx.beginPath();
+			ctx.moveTo(playheadX - 6, 0);
+			ctx.lineTo(playheadX + 6, 0);
+			ctx.lineTo(playheadX, 10);
+			ctx.closePath();
+			ctx.fill();
+
+			// Draw selection rectangle
+			if (isSelecting) {
+				const x = Math.min(selectionStartX, selectionEndX);
+				const y = Math.min(selectionStartY, selectionEndY);
+				const w = Math.abs(selectionEndX - selectionStartX);
+				const h = Math.abs(selectionEndY - selectionStartY);
+
+				ctx.fillStyle = 'rgba(78, 204, 163, 0.2)';
+				ctx.fillRect(x, y, w, h);
+				ctx.strokeStyle = '#4ecca3';
+				ctx.lineWidth = 1;
+				ctx.strokeRect(x, y, w, h);
+			}
+		}
+
+		// Get appropriate marker interval based on visible duration
+		function getMarkerInterval(duration) {
+			if (duration <= 0.5) return 0.01;
+			if (duration <= 1) return 0.05;
+			if (duration <= 2) return 0.1;
+			if (duration <= 5) return 0.5;
+			if (duration <= 10) return 1;
+			if (duration <= 30) return 5;
+			if (duration <= 60) return 10;
+			if (duration <= 300) return 30;
+			return 60;
+		}
+
+		// Add event
+		function addEvent(time, intensity = 1.0, duration = 0.1) {
+			const event = {
+				id: state.nextEventId++,
+				time: Math.max(0, Math.min(time, state.audioDuration)),
+				intensity: Math.max(0, Math.min(intensity, 1)),
+				duration: Math.max(0.01, duration)
+			};
+			state.events.push(event);
+			state.events.sort((a, b) => a.time - b.time);
+			updateExportText();
+			saveToLocalStorage();
+			renderTimeline();
+			return event;
+		}
+
+		// Delete selected events
+		function deleteSelectedEvents() {
+			if (state.selectedEventIds.size === 0) return;
+			state.events = state.events.filter(e => !state.selectedEventIds.has(e.id));
+			state.selectedEventIds.clear();
+			updateEditor();
+			updateExportText();
+			saveToLocalStorage();
+			renderTimeline();
+		}
+
+		// Delete single event
+		function deleteEvent(id) {
+			const index = state.events.findIndex(e => e.id === id);
+			if (index !== -1) {
+				state.events.splice(index, 1);
+				state.selectedEventIds.delete(id);
+				updateEditor();
+				updateExportText();
+				saveToLocalStorage();
+				renderTimeline();
+			}
+		}
+
+		// Select event (replaces selection unless addToSelection is true)
+		function selectEvent(id, addToSelection = false) {
+			if (addToSelection) {
+				if (state.selectedEventIds.has(id)) {
+					state.selectedEventIds.delete(id);
+				} else {
+					state.selectedEventIds.add(id);
+				}
+			} else {
+				state.selectedEventIds.clear();
+				state.selectedEventIds.add(id);
+			}
+			updateEditor();
+			renderTimeline();
+		}
+
+		// Update editor panel
+		function updateEditor() {
+			if (state.selectedEventIds.size === 0) {
+				editorContent.innerHTML = '<p class="no-selection">Click an event to select it</p>';
+				return;
+			}
+
+			if (state.selectedEventIds.size > 1) {
+				editorContent.innerHTML = `
+					<p class="no-selection">${state.selectedEventIds.size} events selected</p>
+					<button id="delete-selected">Delete Selected</button>
+				`;
+				document.getElementById('delete-selected').addEventListener('click', deleteSelectedEvents);
+				return;
+			}
+
+			// Single selection - show editor
+			const eventId = Array.from(state.selectedEventIds)[0];
+			const event = state.events.find(e => e.id === eventId);
+			if (!event) {
+				editorContent.innerHTML = '<p class="no-selection">Click an event to select it</p>';
+				return;
+			}
+
+			editorContent.innerHTML = `
+				<label>Time (seconds)</label>
+				<input type="number" id="edit-time" value="${event.time.toFixed(3)}" step="0.001" min="0" max="${state.audioDuration}">
+				<label>Intensity (0-1)</label>
+				<input type="number" id="edit-intensity" value="${event.intensity.toFixed(2)}" step="0.01" min="0" max="1">
+				<label>Duration (seconds)</label>
+				<input type="number" id="edit-duration" value="${event.duration.toFixed(3)}" step="0.001" min="0.01">
+				<button id="delete-selected">Delete Event</button>
+			`;
+
+			document.getElementById('edit-time').addEventListener('change', (e) => {
+				event.time = parseFloat(e.target.value) || 0;
+				event.time = Math.max(0, Math.min(event.time, state.audioDuration));
+				state.events.sort((a, b) => a.time - b.time);
+				updateExportText();
+				saveToLocalStorage();
+				renderTimeline();
+			});
+
+			document.getElementById('edit-intensity').addEventListener('change', (e) => {
+				event.intensity = parseFloat(e.target.value) || 0;
+				event.intensity = Math.max(0, Math.min(event.intensity, 1));
+				updateExportText();
+				saveToLocalStorage();
+				renderTimeline();
+			});
+
+			document.getElementById('edit-duration').addEventListener('change', (e) => {
+				event.duration = parseFloat(e.target.value) || 0.1;
+				event.duration = Math.max(0.01, event.duration);
+				updateExportText();
+				saveToLocalStorage();
+				renderTimeline();
+			});
+
+			document.getElementById('delete-selected').addEventListener('click', () => {
+				deleteEvent(eventId);
+			});
+		}
+
+		// Update export text
+		function updateExportText() {
+			const lines = state.events.map(e =>
+				`${e.time.toFixed(3)} ${e.intensity.toFixed(2)} ${e.duration.toFixed(3)}`
+			);
+			exportText.value = lines.join(' : ');
+		}
+
+		// Flash preview update
+		function updateFlash() {
+			if (!state.isPlaying) {
+				return;
+			}
+
+			const currentTime = getCurrentTime();
+			const currentlyActive = new Set();
+
+			// Check each event
+			state.events.forEach(event => {
+				const isActive = currentTime >= event.time && currentTime <= event.time + event.duration;
+
+				if (isActive) {
+					currentlyActive.add(event.id);
+
+					// If event just became active, assign it to the next flash box
+					if (!state.activeEvents.has(event.id)) {
+						state.eventToBox.set(event.id, state.nextFlashIndex);
+						state.nextFlashIndex = (state.nextFlashIndex + 1) % flashBoxes.length;
+					}
+				}
+			});
+
+			// Reset all boxes
+			flashBoxes.forEach(box => box.style.opacity = '0');
+
+			// Update boxes based on assigned events
+			state.events.forEach(event => {
+				if (!currentlyActive.has(event.id)) return;
+				if (!state.eventToBox.has(event.id)) return;
+
+				const boxIndex = state.eventToBox.get(event.id);
+				const progress = (currentTime - event.time) / event.duration;
+
+				// Fade from intensity to 0 over the duration
+				const intensity = event.intensity * (1 - progress);
+
+				// Use max intensity if multiple events on same box
+				const currentOpacity = parseFloat(flashBoxes[boxIndex].style.opacity) || 0;
+				flashBoxes[boxIndex].style.opacity = Math.max(currentOpacity, intensity).toString();
+			});
+
+			// Clean up ended events
+			state.eventToBox.forEach((boxIndex, eventId) => {
+				if (!currentlyActive.has(eventId)) {
+					state.eventToBox.delete(eventId);
+				}
+			});
+
+			// Update active events for next frame
+			state.activeEvents = currentlyActive;
+		}
+
+		// Animation loop
+		function animate() {
+			if (state.isPlaying) {
+				const currentTime = getCurrentTime();
+				currentTimeEl.textContent = formatTime(currentTime);
+				renderTimeline();
+				updateFlash();
+
+				// Auto-scroll to keep playhead visible
+				if (state.zoom > 1) {
+					const pixelsPerSecond = timelineWidth / state.audioDuration;
+					const playheadX = currentTime * pixelsPerSecond;
+					const wrapperRect = timelineWrapper.getBoundingClientRect();
+					const scrollLeft = timelineWrapper.scrollLeft;
+					const visibleStart = scrollLeft;
+					const visibleEnd = scrollLeft + wrapperRect.width;
+
+					if (playheadX < visibleStart + 50 || playheadX > visibleEnd - 50) {
+						timelineWrapper.scrollLeft = playheadX - wrapperRect.width / 2;
+					}
+				}
+			}
+			requestAnimationFrame(animate);
+		}
+
+		// Get event at position (x is in viewport coordinates)
+		// Returns { event, isRightEdge } or null
+		function getEventAtPosition(x, y) {
+			if (state.audioDuration === 0) return null;
+
+			const scrollLeft = timelineWrapper.scrollLeft;
+			const pixelsPerSecond = timelineWidth / state.audioDuration;
+			// Convert viewport x to timeline x
+			const timelineX = x + scrollLeft;
+
+			const eventHeight = timelineHeight - 30;
+			const eventY = 15;
+
+			for (let i = state.events.length - 1; i >= 0; i--) {
+				const event = state.events[i];
+				const eventX = event.time * pixelsPerSecond;
+				const width = Math.max(event.duration * pixelsPerSecond, 4);
+
+				if (timelineX >= eventX && timelineX <= eventX + width &&
+					y >= eventY && y <= eventY + eventHeight) {
+					// Check if near right edge
+					const rightEdgeX = eventX + width;
+					const isRightEdge = Math.abs(timelineX - rightEdgeX) <= EDGE_THRESHOLD;
+					return { event, isRightEdge };
+				}
+			}
+			return null;
+		}
+
+		// Event Listeners
+
+		// Audio file loading
+		audioFile.addEventListener('change', async (e) => {
+			const file = e.target.files[0];
+			if (file) {
+				// Stop any current playback
+				stopPlayback();
+				startOffset = 0;
+
+				// Store filename and load saved events
+				state.currentFileName = file.name;
+				const hadSavedEvents = loadFromLocalStorage(file.name);
+				if (!hadSavedEvents) {
+					// Reset events if no saved data
+					state.events = [];
+					state.nextEventId = 1;
+					state.selectedEventIds.clear();
+					updateExportText();
+					updateEditor();
+				}
+
+				// Decode audio using Web Audio API
+				try {
+					// Show progress overlay
+					progressOverlay.classList.remove('hidden');
+					progressFill.style.width = '0%';
+					progressText.textContent = 'Decoding audio...';
+
+					const arrayBuffer = await file.arrayBuffer();
+
+					// Create persistent AudioContext for playback
+					if (audioContext) {
+						audioContext.close();
+					}
+					audioContext = new (window.AudioContext || window.webkitAudioContext)();
+					createEQFilters();
+
+					const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+					state.audioBuffer = audioBuffer;
+					state.audioDuration = audioBuffer.duration;
+
+					progressText.textContent = 'Generating waveform...';
+					await new Promise(resolve => requestAnimationFrame(resolve));
+					state.waveformData = generateWaveform(audioBuffer);
+
+					// Update UI
+					durationEl.textContent = formatTime(audioBuffer.duration);
+					playBtn.disabled = false;
+
+					// Hide progress overlay
+					progressOverlay.classList.add('hidden');
+
+					renderTimeline();
+				} catch (err) {
+					console.warn('Could not decode audio:', err);
+					progressOverlay.classList.add('hidden');
+				}
+			}
+		});
+
+		// Play/Pause
+		playBtn.addEventListener('click', () => {
+			if (state.isPlaying) {
+				stopPlayback();
+				playBtn.textContent = 'Play';
+			} else {
+				startPlayback();
+				playBtn.textContent = 'Pause';
+			}
+		});
+
+		// Speed control
+		speedSlider.addEventListener('input', (e) => {
+			const rate = parseFloat(e.target.value);
+			setPlaybackRate(rate);
+			speedValue.textContent = rate.toFixed(2) + 'x';
+		});
+
+		// EQ controls
+		const eqLow = document.getElementById('eq-low');
+		const eqMid = document.getElementById('eq-mid');
+		const eqHigh = document.getElementById('eq-high');
+
+		eqLow.addEventListener('input', (e) => {
+			if (lowFilter) lowFilter.gain.value = parseFloat(e.target.value);
+		});
+
+		eqMid.addEventListener('input', (e) => {
+			if (midFilter) midFilter.gain.value = parseFloat(e.target.value);
+		});
+
+		eqHigh.addEventListener('input', (e) => {
+			if (highFilter) highFilter.gain.value = parseFloat(e.target.value);
+		});
+
+		// Keyboard shortcuts
+		document.addEventListener('keydown', (e) => {
+			// Don't capture when typing in inputs
+			if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+			if (e.code === 'Space') {
+				e.preventDefault();
+				if (state.audioDuration > 0) {
+					if (state.isPlaying) {
+						stopPlayback();
+						playBtn.textContent = 'Play';
+					} else {
+						startPlayback();
+						playBtn.textContent = 'Pause';
+					}
+				}
+			} else if (e.code === 'ShiftRight') {
+				e.preventDefault();
+				if (state.audioDuration > 0) {
+					addEvent(getCurrentTime());
+				}
+			} else if (e.code === 'Delete' || e.code === 'Backspace') {
+				e.preventDefault();
+				if (state.selectedEventIds.size > 0) {
+					deleteSelectedEvents();
+				}
+			} else if (e.code === 'ArrowLeft') {
+				e.preventDefault();
+				if (state.audioDuration > 0) {
+					const jump = state.playbackRate;
+					setCurrentTime(getCurrentTime() - jump);
+					currentTimeEl.textContent = formatTime(getCurrentTime());
+					renderTimeline();
+				}
+			} else if (e.code === 'ArrowRight') {
+				e.preventDefault();
+				if (state.audioDuration > 0) {
+					const jump = state.playbackRate;
+					setCurrentTime(getCurrentTime() + jump);
+					currentTimeEl.textContent = formatTime(getCurrentTime());
+					renderTimeline();
+				}
+			} else if (e.code === 'ArrowUp') {
+				e.preventDefault();
+				// Speed up
+				const newRate = Math.min(2.0, state.playbackRate + 0.05);
+				setPlaybackRate(newRate);
+				speedSlider.value = newRate;
+				speedValue.textContent = newRate.toFixed(2) + 'x';
+			} else if (e.code === 'ArrowDown') {
+				e.preventDefault();
+				// Slow down
+				const newRate = Math.max(0.1, state.playbackRate - 0.05);
+				setPlaybackRate(newRate);
+				speedSlider.value = newRate;
+				speedValue.textContent = newRate.toFixed(2) + 'x';
+			}
+		});
+
+		// Timeline interaction
+		timeline.addEventListener('mousedown', (e) => {
+			const rect = timeline.getBoundingClientRect();
+			const x = e.clientX - rect.left;
+			const y = e.clientY - rect.top;
+
+			const result = getEventAtPosition(x, y);
+			if (result) {
+				// Clicked on an event
+				if (e.shiftKey) {
+					// Shift+click: toggle selection
+					selectEvent(result.event.id, true);
+				} else if (!state.selectedEventIds.has(result.event.id)) {
+					// Clicking on unselected event: select it
+					selectEvent(result.event.id, false);
+				}
+
+				// Start dragging
+				isDragging = true;
+				draggedEvent = result.event;
+				dragStartX = x;
+				dragStartY = y;
+				dragStartTime = result.event.time;
+				dragStartIntensity = result.event.intensity;
+				dragStartDuration = result.event.duration;
+				dragMode = result.isRightEdge ? 'resize' : 'move';
+
+				// Store start times for all selected events (for multi-drag)
+				dragStartTimes.clear();
+				state.events.forEach(ev => {
+					if (state.selectedEventIds.has(ev.id)) {
+						dragStartTimes.set(ev.id, ev.time);
+					}
+				});
+			} else {
+				// Clicked on empty space - start rectangle selection
+				isSelecting = true;
+				selectionStartX = x;
+				selectionStartY = y;
+				selectionEndX = x;
+				selectionEndY = y;
+				dragStartX = x;
+				dragStartY = y;
+			}
+		});
+
+		timeline.addEventListener('mousemove', (e) => {
+			const rect = timeline.getBoundingClientRect();
+			const x = e.clientX - rect.left;
+			const y = e.clientY - rect.top;
+
+			// Handle rectangle selection
+			if (isSelecting) {
+				selectionEndX = x;
+				selectionEndY = y;
+				renderTimeline();
+				return;
+			}
+
+			// Update cursor based on hover position
+			if (!isDragging) {
+				const result = getEventAtPosition(x, y);
+				if (result && result.isRightEdge) {
+					timeline.style.cursor = 'ew-resize';
+				} else if (result) {
+					timeline.style.cursor = 'move';
+				} else {
+					timeline.style.cursor = 'crosshair';
+				}
+				return;
+			}
+
+			if (!draggedEvent) return;
+
+			const pixelsPerSecond = timelineWidth / state.audioDuration;
+			const deltaX = x - dragStartX;
+
+			if (dragMode === 'resize') {
+				// Resize: adjust duration
+				const deltaDuration = deltaX / pixelsPerSecond;
+				draggedEvent.duration = Math.max(0.01, dragStartDuration + deltaDuration);
+			} else {
+				// Move all selected events
+				const deltaTime = deltaX / pixelsPerSecond;
+
+				state.events.forEach(ev => {
+					if (state.selectedEventIds.has(ev.id) && dragStartTimes.has(ev.id)) {
+						const originalTime = dragStartTimes.get(ev.id);
+						ev.time = Math.max(0, Math.min(originalTime + deltaTime, state.audioDuration));
+					}
+				});
+			}
+
+			updateEditor();
+			updateExportText();
+			renderTimeline();
+		});
+
+		timeline.addEventListener('mouseup', (e) => {
+			if (isSelecting) {
+				// Complete rectangle selection
+				const rect = timeline.getBoundingClientRect();
+				const x = e.clientX - rect.left;
+				const y = e.clientY - rect.top;
+
+				// Check if it was just a click (no significant movement)
+				const dx = Math.abs(x - dragStartX);
+				const dy = Math.abs(y - dragStartY);
+
+				if (dx < 5 && dy < 5) {
+					// Just a click - seek to position
+					if (state.audioDuration > 0) {
+						const timelineX = x + timelineWrapper.scrollLeft;
+						const time = (timelineX / timelineWidth) * state.audioDuration;
+						setCurrentTime(time);
+						currentTimeEl.textContent = formatTime(getCurrentTime());
+						renderTimeline();
+					}
+					state.selectedEventIds.clear();
+					updateEditor();
+				} else {
+					// Rectangle selection - find events inside
+					const scrollLeft = timelineWrapper.scrollLeft;
+					const pixelsPerSecond = timelineWidth / state.audioDuration;
+
+					const selMinX = Math.min(selectionStartX, selectionEndX) + scrollLeft;
+					const selMaxX = Math.max(selectionStartX, selectionEndX) + scrollLeft;
+					const selMinY = Math.min(selectionStartY, selectionEndY);
+					const selMaxY = Math.max(selectionStartY, selectionEndY);
+
+					// Clear previous selection unless shift is held
+					if (!e.shiftKey) {
+						state.selectedEventIds.clear();
+					}
+
+					const evtHeight = timelineHeight - 30;
+					const evtY = 15;
+
+					state.events.forEach(event => {
+						const eventX = event.time * pixelsPerSecond;
+						const eventWidth = Math.max(event.duration * pixelsPerSecond, 4);
+
+						// Check if event overlaps with selection rectangle
+						if (eventX + eventWidth >= selMinX && eventX <= selMaxX &&
+							evtY + evtHeight >= selMinY && evtY <= selMaxY) {
+							state.selectedEventIds.add(event.id);
+						}
+					});
+
+					updateEditor();
+				}
+
+				isSelecting = false;
+				renderTimeline();
+			}
+
+			if (isDragging) {
+				state.events.sort((a, b) => a.time - b.time);
+				updateExportText();
+				saveToLocalStorage();
+				isDragging = false;
+				draggedEvent = null;
+				dragMode = 'move';
+				dragStartTimes.clear();
+			}
+		});
+
+		timeline.addEventListener('mouseleave', () => {
+			if (isSelecting) {
+				isSelecting = false;
+				renderTimeline();
+			}
+			if (isDragging) {
+				state.events.sort((a, b) => a.time - b.time);
+				updateExportText();
+				saveToLocalStorage();
+				isDragging = false;
+				draggedEvent = null;
+				dragMode = 'move';
+				dragStartTimes.clear();
+			}
+			timeline.style.cursor = 'crosshair';
+		});
+
+		// Parse pasted/edited text in export textarea
+		exportText.addEventListener('input', () => {
+			const text = exportText.value;
+			const entries = text.trim().split(/ : |\n/);
+			state.events = [];
+			state.selectedEventIds.clear();
+
+			entries.forEach(entry => {
+				const parts = entry.trim().split(/\s+/);
+				if (parts.length >= 3) {
+					const time = parseFloat(parts[0]);
+					const intensity = parseFloat(parts[1]);
+					const duration = parseFloat(parts[2]);
+					if (!isNaN(time) && !isNaN(intensity) && !isNaN(duration)) {
+						state.events.push({
+							id: state.nextEventId++,
+							time: time,
+							intensity: Math.max(0, Math.min(intensity, 1)),
+							duration: Math.max(0.01, duration)
+						});
+					}
+				}
+			});
+
+			state.events.sort((a, b) => a.time - b.time);
+			updateEditor();
+			saveToLocalStorage();
+			renderTimeline();
+		});
+
+		// Re-render on scroll
+		timelineWrapper.addEventListener('scroll', () => {
+			renderTimeline();
+		});
+
+		// Mouse wheel zoom/scroll on timeline
+		timelineWrapper.addEventListener('wheel', (e) => {
+			e.preventDefault();
+
+			// Horizontal scroll (deltaX) → scroll timeline
+			if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+				timelineWrapper.scrollLeft += e.deltaX;
+				return;
+			}
+
+			// Vertical scroll (deltaY) → zoom
+			const oldZoom = state.zoom;
+
+			if (e.deltaY < 0) {
+				state.zoom = Math.min(500, state.zoom * 1.1);
+			} else {
+				state.zoom = Math.max(1, state.zoom / 1.1);
+			}
+
+			// Keep scroll position centered on mouse
+			if (oldZoom !== state.zoom) {
+				const rect = timelineWrapper.getBoundingClientRect();
+				const mouseX = e.clientX - rect.left + timelineWrapper.scrollLeft;
+				const timeAtMouse = (mouseX / (baseTimelineWidth * oldZoom)) * state.audioDuration;
+
+				updateTimelineSize();
+
+				// Scroll to keep the same time position under the mouse
+				const newMouseX = (timeAtMouse / state.audioDuration) * timelineWidth;
+				timelineWrapper.scrollLeft = newMouseX - (e.clientX - rect.left);
+			}
+		}, { passive: false });
+
+		// Window resize
+		window.addEventListener('resize', () => {
+			initTimeline();
+		});
+
+		// Initialize
+		initTimeline();
+		animate();
+	</script>
+</body>
+</html>
