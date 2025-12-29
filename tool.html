@@ -123,7 +123,7 @@
 
 		#timeline {
 			height: 200px;
-			background: #0f3460;
+			background: #00001e;
 			cursor: crosshair;
 			display: block;
 			position: sticky;
@@ -434,7 +434,8 @@
 		// Get current playback position
 		function getCurrentTime() {
 			if (state.isPlaying && audioContext) {
-				return startOffset + (audioContext.currentTime - startTime) * state.playbackRate;
+				const timestamp = audioContext.getOutputTimestamp();
+				return startOffset + (timestamp.contextTime - startTime) * state.playbackRate;
 			}
 			return startOffset;
 		}
@@ -783,7 +784,8 @@
 		function generateWaveform(buffer) {
 			const channelData = buffer.getChannelData(0);
 			const samplesPerSecond = buffer.sampleRate;
-			const increment = Math.floor(samplesPerSecond / 500); // 500 samples per second for high zoom
+			// Match spectrogram resolution: ~344 points per second at 44.1kHz (128 hop size)
+			const increment = Math.floor(samplesPerSecond / 350);
 			const totalSamples = channelData.length;
 			const waveform = [];
 
@@ -795,7 +797,9 @@
 					if (sample < min) min = sample;
 					if (sample > max) max = sample;
 				}
-				waveform.push({ min, max, time: i / samplesPerSecond });
+				// Calculate time at the center of the chunk, not the start
+				const centerOffset = i + increment / 2;
+				waveform.push({ min, max, time: centerOffset / samplesPerSecond });
 			}
 
 			return waveform;
@@ -818,10 +822,6 @@
 		// Render timeline
 		function renderTimeline() {
 			ctx.clearRect(0, 0, viewportWidth, timelineHeight);
-
-			// Background
-			ctx.fillStyle = '#0f3460';
-			ctx.fillRect(0, 0, viewportWidth, timelineHeight);
 
 			if (state.audioDuration === 0) return;
 
@@ -912,7 +912,7 @@
 				ctx.fillStyle = '#666';
 				ctx.font = '10px sans-serif';
 				const timeLabel = markerInterval < 0.1 ? t.toFixed(2) : (markerInterval < 1 ? t.toFixed(1) : formatTimeShort(t));
-				ctx.fillText(timeLabel, x + 3, timelineHeight - 2);
+				ctx.fillText(timeLabel, x + 3, 12);
 			}
 
 			// Draw events (opacity based on intensity, additive blending)
@@ -1209,7 +1209,7 @@
 			// Convert viewport x to timeline x
 			const timelineX = x + scrollLeft;
 
-			const waveformHeight = timelineHeight - 100;  // Spectrogram is 100px
+			const waveformHeight = timelineHeight - 128;  // Spectrogram is 128px
 			const eventHeight = waveformHeight - 30;
 			const eventY = 15;
 
@@ -1526,7 +1526,7 @@
 						state.selectedEventIds.clear();
 					}
 
-					const waveformHt = timelineHeight - 100;  // Spectrogram is 100px
+					const waveformHt = timelineHeight - 128;  // Spectrogram is 128px
 					const evtHeight = waveformHt - 30;
 					const evtY = 15;
 
